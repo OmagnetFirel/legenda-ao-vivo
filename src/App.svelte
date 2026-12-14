@@ -4,8 +4,9 @@
   import { STRINGS } from './lib/i18n';
   import { MODELS, CHANNEL, loadSettings, saveSettings, type Settings, type OverlayState } from './lib/settings';
   import { WhisperEngine, WebSpeechEngine, webSpeechAvailable, type CaptionEngine, type EngineStatus } from './lib/engines';
-  import { listMicrophones } from './lib/mic';
+  import { listMicrophones, NoTabAudioError } from './lib/mic';
   import { toSrt, toTxt, download, type CaptionLine } from './lib/export';
+  import { summarizeMissed, type MissedSummary } from './lib/summary';
 
   const isOverlay = new URLSearchParams(location.search).get('view') === 'overlay';
 
@@ -78,25 +79,30 @@
     const callbacks = {
       onPartial: (text: string) => (partial = text),
       onFinal: (text: string, startS: number, endS: number) => {
-        lines.push({ id: nextId++, text, startS, endS });
+        lines.push({ id: nextId++, text, startS, endS, at: Date.now() });
       },
-      onStatus: (s: EngineStatus) => (status = s),
+      onStatus: (s: EngineStatus) => {
+        status = s;
+        if (s.kind === 'stopped') {
+          running = false;
+          level = 0;
+        }
+      },
       onError: (m: string) => (error = m),
     };
+    const source =
+      settings.source === 'tab' ? ({ kind: 'tab' } as const) : ({ kind: 'mic', deviceId: settings.deviceId || undefined } as const);
     engine =
       settings.engine === 'webspeech'
         ? new WebSpeechEngine(settings.language, callbacks)
-        : new WhisperEngine(
-            { model: settings.model, language: settings.language, preferGpu: settings.preferGpu, deviceId: settings.deviceId || undefined },
-            callbacks,
-          );
+        : new WhisperEngine({ model: settings.model, language: settings.language, preferGpu: settings.preferGpu, source }, callbacks);
     try {
       await engine.start();
       running = true;
       // Labels are only filled in after microphone permission is granted.
-      mics = await listMicrophones();
+      if (source.kind === 'mic') mics = await listMicrophones();
     } catch (e) {
-      error = String((e as Error).message ?? e);
+      error = e instanceof NoTabAudioError ? t.noTabAudio : String((e as Error).message ?? e);
       engine.stop();
       engine = null;
     } finally {
@@ -109,6 +115,67 @@
     engine = null;
     running = false;
     level = 0;
+  }
+
+  /* ---------- "What did I miss?" ---------- */
+
+  interface Missed {
+    summary: MissedSummary;
+    lines: CaptionLine[];
+    fromMs: number;
+    toMs: number;
+  }
+  let awaySince = $state<number | null>(null);
+  let now = $state(Date.now());
+  let missed = $state<Missed | null>(null);
+  let summarizing = $state(false);
+  let copied = $state(false);
+
+  $effect(() => {
+    if (awaySince === null) return;
+    const id = setInterval(() => (now = Date.now()), 1000);
+    return () => clearInterval(id);
+  });
+
+  function goAway() {
+    missed = null;
+    awaySince = Date.now();
+    now = awaySince;
+  }
+
+  async function showMissed(fromMs: number) {
+    const toMs = Date.now();
+    const period = lines.filter((l) => (l.at ?? 0) >= fromMs);
+    summarizing = true;
+    copied = false;
+    try {
+      const summary = await summarizeMissed(
+        period.map((l) => l.text),
+        settings.language,
+      );
+      missed = { summary, lines: period, fromMs, toMs };
+    } finally {
+      summarizing = false;
+    }
+  }
+
+  async function back() {
+    const from = awaySince ?? Date.now();
+    awaySince = null;
+    await showMissed(from);
+  }
+
+  async function copySummary() {
+    if (!missed) return;
+    const text = missed.summary.points.map((p) => `• ${p}`).join('\n');
+    await navigator.clipboard.writeText(text);
+    copied = true;
+  }
+
+  function duration(ms: number) {
+    const s = Math.max(0, Math.round(ms / 1000));
+    const m = Math.floor(s / 60);
+    return m ? `${m} min ${String(s % 60).padStart(2, '0')} s` : `${s} s`;
   }
 
   function openWindow() {
@@ -175,6 +242,61 @@
         {#if error}<p class="error" role="alert">{error}</p>{/if}
         <p class="hint">{t.openWindowHint}</p>
 
+        <section class="missed" aria-labelledby="missed-title">
+          <div class="missed-head">
+            <h2 id="missed-title">{t.missedTitle}</h2>
+            <p class="hint">{t.missedHint}</p>
+          </div>
+          <div class="row missed-actions">
+            {#if awaySince !== null}
+              <button class="primary" type="button" onclick={back}>{t.imBack}</button>
+              <span class="status">{t.awayFor} {duration(now - awaySince)}</span>
+            {:else}
+              <button class="ghost" type="button" onclick={goAway} disabled={!running}>{t.goAway}</button>
+              <span class="hint">{t.orLast}</span>
+              {#each [5, 10, 15] as m (m)}
+                <button class="ghost small" type="button" disabled={!lines.length || summarizing} onclick={() => showMissed(Date.now() - m * 60_000)}>{m} {t.minutes}</button>
+              {/each}
+            {/if}
+          </div>
+          {#if !running && awaySince === null && !lines.length}<p class="hint">{t.needRunning}</p>{/if}
+          {#if summarizing}<p class="status" role="status">{t.summarizing}</p>{/if}
+
+          {#if missed}
+            <article class="missed-card" aria-live="polite">
+              <header>
+                <strong>{t.youWereAway} {duration(missed.toMs - missed.fromMs)} · {missed.lines.length} {t.sentences}</strong>
+                <button class="ghost small" type="button" onclick={() => (missed = null)}>{t.close}</button>
+              </header>
+              {#if missed.summary.method === 'empty'}
+                <p class="hint">{t.nothingMissed}</p>
+              {:else}
+                <span class="badge">{missed.summary.method === 'chrome-ai' ? t.methodAi : t.methodExtractive}</span>
+                <ul class="points">
+                  {#each missed.summary.points as p, i (i)}<li>{p}</li>{/each}
+                </ul>
+                {#if missed.summary.keywords.length}
+                  <div class="keywords">
+                    <span class="hint">{t.keywords}:</span>
+                    {#each missed.summary.keywords as k (k)}<span class="chip">{k}</span>{/each}
+                  </div>
+                {/if}
+                <div class="row">
+                  <button class="ghost small" type="button" onclick={copySummary}>{copied ? t.copied : t.copy}</button>
+                </div>
+                <details>
+                  <summary>{t.fullTranscript}</summary>
+                  <ol class="transcript">
+                    {#each missed.lines as line (line.id)}
+                      <li><time>{fmt(line.startS)}</time><span>{line.text}</span></li>
+                    {/each}
+                  </ol>
+                </details>
+              {/if}
+            </article>
+          {/if}
+        </section>
+
         <div class="transcript-head">
           <h2>{t.transcript}</h2>
           <div class="row">
@@ -204,11 +326,20 @@
             </select>
             <p class="hint">{t.modelHint}</p>
             <label class="check"><input type="checkbox" bind:checked={settings.preferGpu} /> {t.useGpu}</label>
-            <label for="mic">{t.mic}</label>
-            <select id="mic" bind:value={settings.deviceId}>
-              <option value="">{t.defaultMic}</option>
-              {#each mics as m (m.deviceId)}{#if m.deviceId && m.deviceId !== 'default'}<option value={m.deviceId}>{m.label || m.deviceId.slice(0, 8)}</option>{/if}{/each}
+            <label for="source">{t.audioSource}</label>
+            <select id="source" bind:value={settings.source}>
+              <option value="mic">{t.srcMic}</option>
+              <option value="tab">{t.srcTab}</option>
             </select>
+            {#if settings.source === 'tab'}
+              <p class="hint">{t.srcTabHint}</p>
+            {:else}
+              <label for="mic">{t.mic}</label>
+              <select id="mic" bind:value={settings.deviceId}>
+                <option value="">{t.defaultMic}</option>
+                {#each mics as m (m.deviceId)}{#if m.deviceId && m.deviceId !== 'default'}<option value={m.deviceId}>{m.label || m.deviceId.slice(0, 8)}</option>{/if}{/each}
+              </select>
+            {/if}
           {/if}
 
           <label for="lang">{t.spokenLang}</label>

@@ -1,4 +1,4 @@
-import { startMic, type MicHandle } from './mic';
+import { startAudio, type AudioSource, type MicHandle } from './mic';
 import { Segmenter, type SegmentEvent } from './segmenter';
 import type { WorkerIn, WorkerOut } from './whisper-protocol';
 
@@ -29,7 +29,7 @@ export interface WhisperOptions {
   model: string;
   language: Lang;
   preferGpu: boolean;
-  deviceId?: string;
+  source: AudioSource;
 }
 
 // The worker (and the model it holds) outlives engine instances, so stopping
@@ -63,9 +63,13 @@ export class WhisperEngine implements CaptionEngine {
     await this.load();
     if (!this.running) return;
     this.segmenter = new Segmenter();
-    this.mic = await startMic((frame) => {
-      for (const ev of this.segmenter.push(frame)) this.enqueue(ev);
-    }, this.opts.deviceId);
+    this.mic = await startAudio(
+      (frame) => {
+        for (const ev of this.segmenter.push(frame)) this.enqueue(ev);
+      },
+      this.opts.source,
+      () => this.stop(),
+    );
     this.cb.onStatus({ kind: 'listening' });
   }
 

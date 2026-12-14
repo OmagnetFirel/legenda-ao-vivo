@@ -3,6 +3,8 @@ export interface CaptionLine {
   text: string;
   startS: number;
   endS: number;
+  /** Wall-clock time (ms) when the line was finalized. */
+  at?: number;
 }
 
 /** 3725.5 → "01:02:05,500" */

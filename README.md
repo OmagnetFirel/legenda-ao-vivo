@@ -17,6 +17,16 @@ O Whisper roda com [transformers.js](https://huggingface.co/docs/transformers.js
 
 Modelos: `tiny` (~40 MB), `base` (~80 MB) e `small` (~250 MB). Baixam uma vez e ficam no cache do navegador.
 
+## Modo "O que eu perdi?"
+
+Para lives, aulas e reuniões que você está assistindo no navegador:
+
+1. Em **Fonte do áudio**, escolha **Áudio de uma aba ou tela** e clique em **Começar a legendar**. Escolha a aba e marque "Compartilhar áudio da aba".
+2. Vai sair um pouco? Clique em **Vou sair**. A transcrição continua.
+3. Ao voltar, clique em **Voltei — o que eu perdi?** e veja um resumo do que foi dito, os assuntos principais e a transcrição do período. Também dá para resumir os últimos 5, 10 ou 15 minutos.
+
+O resumo usa a IA embutida do Chrome ([Summarizer API](https://developer.chrome.com/docs/ai/summarizer-api), Gemini Nano, rodando no seu computador) quando ela está disponível. Senão, usa um resumo por extração que escolhe as frases mais representativas, sem modelo nenhum. Nos dois casos, nada sai do computador.
+
 ## Usando no OBS
 
 1. Abra o app, escolha o microfone e clique em **Começar a legendar**.

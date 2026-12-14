@@ -6,6 +6,7 @@ export interface Settings {
   language: Lang;
   uiLang: Lang;
   preferGpu: boolean;
+  source: 'mic' | 'tab';
   deviceId: string;
   fontSize: number;
   maxLines: number;
@@ -30,6 +31,7 @@ export function defaultSettings(): Settings {
     language: pt ? 'pt' : 'en',
     uiLang: pt ? 'pt' : 'en',
     preferGpu: true,
+    source: 'mic',
     deviceId: '',
     fontSize: 40,
     maxLines: 2,

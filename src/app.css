@@ -50,6 +50,18 @@ progress { width: 100%; accent-color: var(--accent); }
 .error { color: #ff8a8a; margin: 0; }
 .hint { color: var(--muted); font-size: 14px; margin: 0; line-height: 1.5; }
 
+.missed { display: flex; flex-direction: column; gap: 12px; border-top: 1px solid var(--line); padding-top: 16px; margin-top: 8px; }
+.missed-head h2 { margin: 0 0 4px; font-size: 18px; }
+.missed-actions { align-items: center; }
+.missed-card { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 18px 20px; display: flex; flex-direction: column; gap: 12px; }
+.missed-card header { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.badge { align-self: flex-start; font: 12px 'JetBrains Mono', ui-monospace, monospace; padding: 5px 10px; border-radius: 999px; background: #1f2d0e; color: var(--accent); }
+.points { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 8px; line-height: 1.5; }
+.keywords { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.chip { font: 12px 'JetBrains Mono', ui-monospace, monospace; padding: 4px 10px; border-radius: 999px; border: 1px solid #2e3138; color: #c3c6cc; }
+details summary { cursor: pointer; color: var(--muted); font-size: 14px; }
+details .transcript { margin-top: 10px; max-height: 240px; }
+
 .transcript-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-top: 8px; border-top: 1px solid var(--line); padding-top: 16px; }
 .transcript-head h2 { margin: 0; font-size: 18px; }
 .row { display: flex; flex-wrap: wrap; gap: 8px; }

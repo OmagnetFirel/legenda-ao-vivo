@@ -30,16 +30,49 @@ export async function listMicrophones(): Promise<MediaDeviceInfo[]> {
   return devices.filter((d) => d.kind === 'audioinput');
 }
 
-export async function startMic(onFrame: (frame: Float32Array) => void, deviceId?: string): Promise<MicHandle> {
-  const stream = await navigator.mediaDevices.getUserMedia({
-    audio: {
-      deviceId: deviceId ? { exact: deviceId } : undefined,
-      channelCount: 1,
-      echoCancellation: true,
-      noiseSuppression: true,
-      autoGainControl: true,
-    },
+export type AudioSource = { kind: 'mic'; deviceId?: string } | { kind: 'tab' };
+
+export class NoTabAudioError extends Error {
+  constructor() {
+    super('no-tab-audio');
+  }
+}
+
+/** Microphone, or the audio of a tab/screen the user picks to share. */
+async function openStream(source: AudioSource): Promise<MediaStream> {
+  if (source.kind === 'mic') {
+    return navigator.mediaDevices.getUserMedia({
+      audio: {
+        deviceId: source.deviceId ? { exact: source.deviceId } : undefined,
+        channelCount: 1,
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true,
+      },
+    });
+  }
+  // Chrome only shares audio together with video; the video track is ignored.
+  const stream = await navigator.mediaDevices.getDisplayMedia({
+    video: true,
+    audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+    // Chrome-specific hints: offer tabs first and keep this app out of the list.
+    ...({ preferCurrentTab: false, selfBrowserSurface: 'exclude', systemAudio: 'include' } as object),
   });
+  if (!stream.getAudioTracks().length) {
+    stream.getTracks().forEach((t) => t.stop());
+    throw new NoTabAudioError();
+  }
+  return stream;
+}
+
+export async function startAudio(
+  onFrame: (frame: Float32Array) => void,
+  from: AudioSource,
+  onEnded?: () => void,
+): Promise<MicHandle> {
+  const stream = await openStream(from);
+  // The user can end a screen share from the browser's own bar.
+  stream.getAudioTracks()[0].addEventListener('ended', () => onEnded?.());
 
   let ctx: AudioContext;
   let source: MediaStreamAudioSourceNode;
